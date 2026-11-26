@@ -15,22 +15,57 @@ type DbClient = typeof prisma | Prisma.TransactionClient;
 export const countUsedSlots = (user_id: string, db: DbClient = prisma) =>
     db.engagements.count({ where: liveEngagementsWhere(user_id) });
 
+/** The user's live (active, unexpired, non-sell) subscriptions, oldest first. */
+export const findLiveSubscriptions = (user_id: string, db: DbClient = prisma) =>
+    db.subscriptions.findMany({
+        where: {
+            sub_user_id: user_id,
+            sub_status: SubscriptionStatus.ACTIVE,
+            sub_expires_at: { gt: new Date() },
+            sub_plan_id: { not: SELL_PLAN_ID },
+        },
+        orderBy: { sub_created_at: "asc" },
+        select: { sub_id: true },
+    });
+
+/**
+ * Slot state across all of the user's live subscriptions. Each subscription
+ * brings SUBSCRIPTION_LIMIT slots, so buying another subscription (allowed once
+ * every slot is in use) adds that many. With a single subscription this is
+ * exactly "3 slots total".
+ *  - pick: the subscription a new engagement should be attached to — the oldest
+ *    one that still has a free slot.
+ */
+export const getSlotState = async (user_id: string, db: DbClient = prisma) => {
+    const subs = await findLiveSubscriptions(user_id, db);
+    const used = await countUsedSlots(user_id, db);
+    const usedPerSub = await Promise.all(
+        subs.map((s) =>
+            db.engagements.count({
+                where: { ...liveEngagementsWhere(user_id), eng_subscription_id: s.sub_id },
+            })
+        )
+    );
+    const total = subs.length * SUBSCRIPTION_LIMIT;
+    const available = Math.max(0, total - used);
+    const freeIdx = usedPerSub.findIndex((n) => n < SUBSCRIPTION_LIMIT);
+    const pick = subs.length === 0 ? null : subs[freeIdx >= 0 ? freeIdx : subs.length - 1];
+    return { subs, usedPerSub, used, total, available, pick };
+};
+
 /**
  * Writes the real free-slot count onto the user's active subscriptions so the
  * stored sub_remaining_uses (shown in the admin panel) always matches reality.
  */
 export const syncRemainingUses = async (user_id: string, db: DbClient = prisma) => {
-    const used = await countUsedSlots(user_id, db);
-    const available = Math.max(0, SUBSCRIPTION_LIMIT - used);
-    await db.subscriptions.updateMany({
-        where: {
-            sub_user_id: user_id,
-            sub_status: SubscriptionStatus.ACTIVE,
-            sub_plan_id: { not: SELL_PLAN_ID },
-        },
-        data: { sub_remaining_uses: available },
-    });
-    return { used, available };
+    const { subs, usedPerSub, used, total, available } = await getSlotState(user_id, db);
+    for (let i = 0; i < subs.length; i++) {
+        await db.subscriptions.update({
+            where: { sub_id: subs[i].sub_id },
+            data: { sub_remaining_uses: Math.max(0, SUBSCRIPTION_LIMIT - usedPerSub[i]) },
+        });
+    }
+    return { used, available, total };
 };
 
 class SubscriptionRepository {
@@ -113,23 +148,14 @@ class SubscriptionRepository {
     };
 
     /**
-     * Checks if a user can purchase a new subscription.
-     * Returns true only if user has no active subscription. When all slots are
-     * in use the user must wait for an auction to end instead of buying again.
+     * Checks if a user can purchase a (new) subscription: when they have no live
+     * subscription, or every slot of the ones they have is in use (engaged in
+     * auctions / Buy Now). While a free slot remains there is no need to buy.
      */
     canPurchaseSubscription = async (user_id: string) => {
         return queryHandler(async () => {
-            const subscription = await prisma.subscriptions.findFirst({
-                where: {
-                    sub_user_id: user_id,
-                    sub_status: SubscriptionStatus.ACTIVE,
-                    sub_expires_at: { gt: new Date() },
-                    sub_plan_id: { not: SELL_PLAN_ID },
-                },
-                select: { sub_id: true },
-            });
-
-            return !subscription;
+            const { subs, available } = await getSlotState(user_id);
+            return subs.length === 0 || available === 0;
         });
     };
 

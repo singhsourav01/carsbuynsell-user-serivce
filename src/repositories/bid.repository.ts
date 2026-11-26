@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 import prisma from "../configs/prisma.config";
 import { bidSelect } from "../constants/bid.constant";
 import { SELL_PLAN_ID, SUBSCRIPTION_ERRORS, SUBSCRIPTION_LIMIT } from "../constants/subscription.constant";
-import { countUsedSlots, syncRemainingUses } from "./subscription.repository";
+import { findLiveSubscriptions, getSlotState, syncRemainingUses } from "./subscription.repository";
 import { queryHandler } from "../utils/helper";
 import { StatusCodes } from "http-status-codes";
 
@@ -91,28 +91,22 @@ class BidRepository {
                 // Otherwise (first bid, or an old closed engagement on a reopened
                 // auction) the user needs an active subscription and a free slot.
                 if (existingEngagement?.eng_status !== "ACTIVE") {
-                    const subscription = await tx.subscriptions.findFirst({
-                        where: {
-                            sub_user_id: bidder_id,
-                            sub_status: "ACTIVE",
-                            sub_expires_at: { gt: new Date() },
-                            sub_plan_id: { not: SELL_PLAN_ID },
-                        },
-                        orderBy: { sub_created_at: "desc" },
-                    });
-                    if (!subscription)
+                    const liveSubs = await findLiveSubscriptions(bidder_id, tx);
+                    if (liveSubs.length === 0)
                         throw new ApiError(StatusCodes.FORBIDDEN, SUBSCRIPTION_ERRORS.SUBSCRIPTION_NOT_FOUND);
 
                     // Lock the subscription row so two first-bids from the same user
                     // are handled one after the other and can't both take the last slot
                     await tx.subscriptions.update({
-                        where: { sub_id: subscription.sub_id },
+                        where: { sub_id: liveSubs[0].sub_id },
                         data: { sub_updated_at: new Date() },
                     });
 
-                    const used = await countUsedSlots(bidder_id, tx);
-                    if (used >= SUBSCRIPTION_LIMIT)
+                    // 3 slots per live subscription; the engagement is attached to one with a free slot
+                    const slots = await getSlotState(bidder_id, tx);
+                    if (slots.available <= 0 || !slots.pick)
                         throw new ApiError(StatusCodes.BAD_REQUEST, SUBSCRIPTION_ERRORS.ENGAGEMENT_LIMIT_REACHED);
+                    const subscription = slots.pick;
 
                     if (existingEngagement) {
                         await tx.engagements.update({

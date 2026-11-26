@@ -38,6 +38,8 @@ class SubscriptionService {
     // Only check canPurchase for the main subscription (not for sell subscription sub_002)
     // Users can pay 800rs anytime to list a vehicle
     if (plan_id !== SELL_PLAN_ID) {
+        // Free slots of ended auctions first, so only a truly full user is asked to pay again
+        await this.listingRepository.closeExpiredAuctions();
         const canPurchase = await this.subscriptionRepository.canPurchaseSubscription(user_id);
         if (!canPurchase)
             throw new ApiError(StatusCodes.CONFLICT, SUBSCRIPTION_ERRORS.ALREADY_SUBSCRIBED);
@@ -132,12 +134,13 @@ class SubscriptionService {
         if (!subscription)
             throw new ApiError(StatusCodes.NOT_FOUND, SUBSCRIPTION_ERRORS.SUBSCRIPTION_NOT_FOUND);
         // Slots come from the auctions the user is actually in, not the stored counter
-        const { used, available } = await this.subscriptionRepository.syncSlots(user_id);
+        const { used, available, total } = await this.subscriptionRepository.syncSlots(user_id);
         const engagements = await this.subscriptionRepository.findActiveEngagements(user_id);
         return {
             ...subscription,
             sub_remaining_uses: available,
-            slots_total: SUBSCRIPTION_LIMIT,
+            // 3 slots per live subscription (more than 3 once a second one is bought)
+            slots_total: total || SUBSCRIPTION_LIMIT,
             slots_used: used,
             slots_available: available,
             slots_exhausted: available === 0,

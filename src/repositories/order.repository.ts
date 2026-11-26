@@ -1,8 +1,8 @@
-import { OrderStatus, SubscriptionStatus } from "@prisma/client";
+import { OrderStatus } from "@prisma/client";
 import prisma from "../configs/prisma.config";
 import { orderSelect } from "../constants/order.constant";
-import { SELL_PLAN_ID, SUBSCRIPTION_ERRORS, SUBSCRIPTION_LIMIT } from "../constants/subscription.constant";
-import { countUsedSlots, syncRemainingUses } from "./subscription.repository";
+import { SUBSCRIPTION_ERRORS } from "../constants/subscription.constant";
+import { findLiveSubscriptions, getSlotState, syncRemainingUses } from "./subscription.repository";
 import { queryHandler } from "../utils/helper";
 import { ApiError } from "common-microservices-utils";
 import { StatusCodes } from "http-status-codes";
@@ -84,28 +84,22 @@ class OrderRepository {
                 if (existingOrder) throw new ApiError(StatusCodes.BAD_REQUEST, "ALREADY_PURCHASED");
 
                 // Needs an active (non-sell) subscription
-                const subscription = await tx.subscriptions.findFirst({
-                    where: {
-                        sub_user_id: buyer_id,
-                        sub_status: SubscriptionStatus.ACTIVE,
-                        sub_expires_at: { gt: new Date() },
-                        sub_plan_id: { not: SELL_PLAN_ID },
-                    },
-                    orderBy: { sub_created_at: "desc" },
-                });
-                if (!subscription)
+                const liveSubs = await findLiveSubscriptions(buyer_id, tx);
+                if (liveSubs.length === 0)
                     throw new ApiError(StatusCodes.FORBIDDEN, SUBSCRIPTION_ERRORS.SUBSCRIPTION_NOT_FOUND);
 
                 // Lock the subscription row so two simultaneous requests from the
                 // same user are handled one after the other and can't both take the last slot
                 await tx.subscriptions.update({
-                    where: { sub_id: subscription.sub_id },
+                    where: { sub_id: liveSubs[0].sub_id },
                     data: { sub_updated_at: new Date() },
                 });
 
-                const used = await countUsedSlots(buyer_id, tx);
-                if (used >= SUBSCRIPTION_LIMIT)
+                // 3 slots per live subscription; the engagement is attached to one with a free slot
+                const slots = await getSlotState(buyer_id, tx);
+                if (slots.available <= 0 || !slots.pick)
                     throw new ApiError(StatusCodes.BAD_REQUEST, SUBSCRIPTION_ERRORS.BUY_NOW_LIMIT_REACHED);
+                const subscription = slots.pick;
 
                 // One engagement per user per listing: reuse an old closed one
                 // (e.g. from a cancelled order) instead of creating a duplicate

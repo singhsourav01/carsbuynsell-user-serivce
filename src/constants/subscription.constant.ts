@@ -55,8 +55,8 @@ export const SUBSCRIPTION_ERRORS = {
     PAYMENT_FAILED: "Payment verification failed",
     INVALID_SIGNATURE: "Invalid payment signature",
     USES_EXHAUSTED: "All 3 engagement slots are in use. Wait for an auction to end",
-    ENGAGEMENT_LIMIT_REACHED: "You have reached the maximum of 3 active auctions. Wait for an auction to end",
-    BUY_NOW_LIMIT_REACHED: "All 3 of your slots are in use (auctions and Buy Now requests). Wait for one to end before buying another vehicle",
+    ENGAGEMENT_LIMIT_REACHED: "All your slots are in use. Wait for an auction to end or purchase a new subscription",
+    BUY_NOW_LIMIT_REACHED: "All your slots are in use (auctions and Buy Now requests). Wait for one to end or purchase a new subscription",
     PENDING_SUB_NOT_FOUND: "No pending subscription found for this order",
 };
 
