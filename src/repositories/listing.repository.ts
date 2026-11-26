@@ -1,4 +1,6 @@
 import { ListingStatus, ListingType, FuelType, TransmissionType, BodyType, OwnershipType, Prisma } from "@prisma/client";
+import { ApiError } from "common-microservices-utils";
+import { StatusCodes } from "http-status-codes";
 import prisma from "../configs/prisma.config";
 import { listingSelect } from "../constants/listing.constant";
 import { queryHandler } from "../utils/helper";
@@ -116,14 +118,36 @@ class ListingRepository {
      * slot back. Must run whenever a live auction stops being live (ended,
      * status changed, type changed or deleted), or the slots stay locked.
      */
-    private releaseEngagements = async (tx: Prisma.TransactionClient, listing_id: string) => {
+    private releaseEngagements = async (
+        tx: Prisma.TransactionClient,
+        listing_id: string,
+        keepWinner = false
+    ) => {
+        // When an auction ends normally the highest bidder wins the vehicle: their
+        // slot is NOT given back. Everyone else (the losing bidders) gets theirs
+        // restored. Ties go to the earliest bid.
+        let winner_id: string | null = null;
+        if (keepWinner) {
+            const topBid = await tx.bids.findFirst({
+                where: { bid_listing_id: listing_id },
+                orderBy: [{ bid_amount: "desc" }, { bid_created_at: "asc" }],
+                select: { bid_bidder_id: true },
+            });
+            winner_id = topBid?.bid_bidder_id ?? null;
+        }
+        const releasable = {
+            eng_listing_id: listing_id,
+            eng_status: "ACTIVE" as const,
+            ...(winner_id ? { eng_user_id: { not: winner_id } } : {}),
+        };
+
         const activeEngagements = await tx.engagements.findMany({
-            where: { eng_listing_id: listing_id, eng_status: "ACTIVE" },
+            where: releasable,
             select: { eng_user_id: true },
         });
 
         await tx.engagements.updateMany({
-            where: { eng_listing_id: listing_id, eng_status: "ACTIVE" },
+            where: releasable,
             data: { eng_status: "CLOSED", eng_closed_at: new Date() },
         });
 
@@ -140,17 +164,43 @@ class ListingRepository {
             prisma.$transaction(async (tx) => {
                 const current = await tx.listings.findUnique({
                     where: { lst_id },
-                    select: { lst_type: true, lst_status: true },
+                    select: { lst_type: true, lst_status: true, lst_auction_end: true },
                 });
                 const next = data as any;
-                const wasLiveAuction =
-                    current?.lst_type === ListingType.AUCTION &&
-                    current?.lst_status === ListingStatus.ACTIVE;
-                const stillLiveAuction =
-                    (next.lst_type ?? current?.lst_type) === ListingType.AUCTION &&
+
+                // Correcting an auction's end date: the new date must be in the future,
+                // and an auction that already ended (EXPIRED) because of the wrong date
+                // goes live again instead of staying "ended".
+                const nextType = next.lst_type ?? current?.lst_type;
+                if (nextType === ListingType.AUCTION && next.lst_auction_end instanceof Date) {
+                    const newEnd: Date = next.lst_auction_end;
+                    const dateChanged =
+                        newEnd.getTime() !== (current?.lst_auction_end?.getTime() ?? NaN);
+                    if (Number.isNaN(newEnd.getTime()))
+                        throw new ApiError(StatusCodes.BAD_REQUEST, "Invalid auction end date");
+                    if (dateChanged) {
+                        if (newEnd.getTime() <= Date.now())
+                            throw new ApiError(StatusCodes.BAD_REQUEST, "Auction end date must be in the future");
+                        if (
+                            current?.lst_status === ListingStatus.EXPIRED &&
+                            (next.lst_status === undefined || next.lst_status === ListingStatus.EXPIRED)
+                        )
+                            next.lst_status = ListingStatus.ACTIVE;
+                    }
+                }
+                // Slots are held by live auctions and live Buy Now listings alike;
+                // release them when the listing goes inactive or changes type
+                const wasLive = current?.lst_status === ListingStatus.ACTIVE;
+                const stillLive =
+                    (next.lst_type ?? current?.lst_type) === current?.lst_type &&
                     (next.lst_status ?? current?.lst_status) === ListingStatus.ACTIVE;
-                if (wasLiveAuction && !stillLiveAuction)
-                    await this.releaseEngagements(tx, lst_id);
+                // An auction moved to SOLD / EXPIRED has ended normally → winner keeps their slot
+                const auctionEnded =
+                    current?.lst_type === ListingType.AUCTION &&
+                    (next.lst_type ?? current?.lst_type) === ListingType.AUCTION &&
+                    (next.lst_status === ListingStatus.SOLD || next.lst_status === ListingStatus.EXPIRED);
+                if (wasLive && !stillLive)
+                    await this.releaseEngagements(tx, lst_id, auctionEnded);
 
                 return tx.listings.update({
                     where: { lst_id },
@@ -301,7 +351,13 @@ class ListingRepository {
                 if (listing.lst_type !== "AUCTION") throw new Error("LISTING_NOT_AUCTION");
                 if (listing.lst_status !== "ACTIVE") throw new Error("LISTING_NOT_ACTIVE");
 
-                const engagementsClosed = await this.releaseEngagements(tx, listing_id);
+                // Ended normally (SOLD / EXPIRED) → the highest bidder keeps their slot;
+                // a CANCELLED auction has no winner, so every bidder gets their slot back
+                const engagementsClosed = await this.releaseEngagements(
+                    tx,
+                    listing_id,
+                    new_status !== "CANCELLED"
+                );
 
                 // Update listing status
                 const updatedListing = await tx.listings.update({

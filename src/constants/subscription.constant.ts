@@ -1,24 +1,51 @@
-import { EngagementStatus, ListingStatus, ListingType } from "@prisma/client";
+import { EngagementStatus, ListingStatus, ListingType, SubscriptionStatus } from "@prisma/client";
 
 export const SUBSCRIPTION_PRICE = 10000; // Fixed price in INR (rupees)
 export const SUBSCRIPTION_LIMIT = 3;      // Max active vehicle engagements at a time
 export const SELL_PLAN_ID = "sub_002";    // Vehicle listing fee plan - does not grant auction / buy now access
 
 /**
- * Engagements that occupy a slot: the user has bid in the auction and it is
- * still running (ACTIVE and not past its end time). Slots are always counted
- * from this — never from the stored sub_remaining_uses counter — so they can't
- * drift when listings are deleted, edited or closed.
+ * Engagements that occupy a slot. Two kinds, both capped by SUBSCRIPTION_LIMIT:
+ *  - AUCTION: the user has bid and the auction is still running (ACTIVE and not
+ *    past its end time).
+ *  - BUY_NOW: the user has requested the vehicle and the listing is still ACTIVE.
+ * Slots are always counted from this — never from the stored sub_remaining_uses
+ * counter — so they can't drift when listings are deleted, edited or closed.
  */
 export const liveEngagementsWhere = (user_id: string) => ({
     eng_user_id: user_id,
     eng_status: EngagementStatus.ACTIVE,
-    eng_type: ListingType.AUCTION,
-    listing: {
-        lst_type: ListingType.AUCTION,
-        lst_status: ListingStatus.ACTIVE,
-        OR: [{ lst_auction_end: null }, { lst_auction_end: { gt: new Date() } }],
-    },
+    OR: [
+        {
+            eng_type: ListingType.AUCTION,
+            listing: {
+                lst_type: ListingType.AUCTION,
+                lst_status: ListingStatus.ACTIVE,
+                OR: [{ lst_auction_end: null }, { lst_auction_end: { gt: new Date() } }],
+            },
+        },
+        {
+            // Won auction: the winner's engagement stays ACTIVE after the auction
+            // ends (losers' are closed), so the slot stays used for as long as the
+            // subscription that won it is valid. A new subscription starts fresh.
+            eng_type: ListingType.AUCTION,
+            listing: {
+                lst_type: ListingType.AUCTION,
+                lst_status: { in: [ListingStatus.SOLD, ListingStatus.EXPIRED] },
+            },
+            subscription: {
+                sub_status: SubscriptionStatus.ACTIVE,
+                sub_expires_at: { gt: new Date() },
+            },
+        },
+        {
+            eng_type: ListingType.BUY_NOW,
+            listing: {
+                lst_type: ListingType.BUY_NOW,
+                lst_status: ListingStatus.ACTIVE,
+            },
+        },
+    ],
 });
 
 export const SUBSCRIPTION_ERRORS = {
@@ -29,6 +56,7 @@ export const SUBSCRIPTION_ERRORS = {
     INVALID_SIGNATURE: "Invalid payment signature",
     USES_EXHAUSTED: "All 3 engagement slots are in use. Wait for an auction to end",
     ENGAGEMENT_LIMIT_REACHED: "You have reached the maximum of 3 active auctions. Wait for an auction to end",
+    BUY_NOW_LIMIT_REACHED: "All 3 of your slots are in use (auctions and Buy Now requests). Wait for one to end before buying another vehicle",
     PENDING_SUB_NOT_FOUND: "No pending subscription found for this order",
 };
 

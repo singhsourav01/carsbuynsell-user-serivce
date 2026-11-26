@@ -2,27 +2,25 @@ import { ApiError } from "common-microservices-utils";
 import { StatusCodes } from "http-status-codes";
 import { LISTING_ERRORS } from "../constants/listing.constant";
 import { ORDER_ERRORS } from "../constants/order.constant";
-import { SUBSCRIPTION_ERRORS } from "../constants/subscription.constant";
 import OrderRepository from "../repositories/order.repository";
-import SubscriptionRepository from "../repositories/subscription.repository";
+import ListingRepository from "../repositories/listing.repository";
 import { OrderQueryDTO } from "../types/order.types";
 
 class OrderService {
     private orderRepository: OrderRepository;
-    private subscriptionRepository: SubscriptionRepository;
+    private listingRepository: ListingRepository;
 
     constructor() {
         this.orderRepository = new OrderRepository();
-        this.subscriptionRepository = new SubscriptionRepository();
+        this.listingRepository = new ListingRepository();
     }
 
     buyNow = async (listing_id: string, buyer_id: string) => {
-        // 1. Validate active subscription (Buy Now does not use an engagement slot)
-        const subscription = await this.subscriptionRepository.findActiveSubscriptionAny(buyer_id);
-        if (!subscription)
-            throw new ApiError(StatusCodes.FORBIDDEN, SUBSCRIPTION_ERRORS.SUBSCRIPTION_NOT_FOUND);
+        // Free slots of ended auctions / closed listings before checking the limit
+        await this.listingRepository.closeExpiredAuctions();
 
-        // 2. Delegate to repository transaction
+        // The repository transaction validates the subscription, takes a slot
+        // (same as an auction bid) and records the order
         try {
             return await this.orderRepository.buyNow(listing_id, buyer_id);
         } catch (err: any) {

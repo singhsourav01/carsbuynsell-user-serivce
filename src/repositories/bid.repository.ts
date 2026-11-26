@@ -119,6 +119,7 @@ class BidRepository {
                             where: { eng_id: existingEngagement.eng_id },
                             data: {
                                 eng_subscription_id: subscription.sub_id,
+                                eng_type: "AUCTION",
                                 eng_status: "ACTIVE",
                                 eng_closed_at: null,
                             },
