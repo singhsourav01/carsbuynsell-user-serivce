@@ -479,9 +479,28 @@ class ListingService {
       // No listing images found
     }
 
+    // Participants = users holding / who held a slot on this listing, with their request
+    const requests = listing.orders;
+    const participants = listing.engagements.map((eng: any) => {
+      const order = requests.find(
+        (o: any) => o.buyer.user_id === eng.user.user_id && o.ord_status !== "CANCELLED",
+      );
+      return {
+        user: eng.user,
+        engagement_status: eng.eng_status,
+        joined_at: eng.eng_created_at,
+        request_amount: order ? Number(order.ord_amount) : 0,
+        request_status: order?.ord_status ?? null,
+      };
+    });
+
     return {
       ...listing,
       user_portfolio: userPortfolio,
+      requests,
+      participants,
+      total_requests: requests.length,
+      total_participants: listing.engagements.length,
     };
   };
 }

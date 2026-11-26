@@ -568,9 +568,41 @@ class ListingRepository {
      */
     findBuyNowById = async (lst_id: string) => {
         return queryHandler(async () => {
+            const buyer = {
+                select: {
+                    user_id: true,
+                    user_full_name: true,
+                    user_email: true,
+                    user_primary_phone: true,
+                    user_profile_image_file_id: true,
+                },
+            };
             const listing = await prisma.listings.findUnique({
                 where: { lst_id },
-                select: listingSelect,
+                select: {
+                    ...listingSelect,
+                    // Buy Now requests (orders), newest first — the Buy Now equivalent of bids
+                    orders: {
+                        select: {
+                            ord_id: true,
+                            ord_amount: true,
+                            ord_status: true,
+                            ord_created_at: true,
+                            buyer,
+                        },
+                        orderBy: { ord_created_at: "desc" },
+                    },
+                    engagements: {
+                        select: {
+                            eng_id: true,
+                            eng_status: true,
+                            eng_created_at: true,
+                            eng_closed_at: true,
+                            user: buyer,
+                        },
+                        orderBy: { eng_created_at: "desc" },
+                    },
+                },
             });
             return listing;
         });
