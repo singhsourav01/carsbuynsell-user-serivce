@@ -5,6 +5,18 @@
  */
 export const visibleListingsWhere = {};
 
+/**
+ * A Buy Now vehicle is "claimed" once any buyer has a live order on it
+ * (anything except CANCELLED / REFUNDED). Claimed vehicles must be hidden from
+ * every user-facing list; admin endpoints do not apply this filter.
+ * Cancelling the order makes the vehicle visible again automatically.
+ */
+export const claimedBuyNowWhere = {
+    lst_type: "BUY_NOW" as const,
+    orders: { some: { ord_status: { notIn: ["CANCELLED", "REFUNDED"] as any } } },
+};
+export const excludeClaimedBuyNowWhere = { NOT: claimedBuyNowWhere };
+
 /** Live listings first (enum order: DRAFT, ACTIVE, SOLD, EXPIRED, ...), then newest. */
 export const visibleListingsOrderBy = [
     { lst_status: "asc" as const },

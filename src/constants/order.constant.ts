@@ -1,6 +1,7 @@
 export const ORDER_ERRORS = {
     ORDER_NOT_FOUND: "Order not found",
     ALREADY_PURCHASED: "You have already requested this vehicle",
+    LISTING_ALREADY_CLAIMED: "Sorry, this vehicle has just been taken by another buyer",
     SUBSCRIPTION_REQUIRED: "An active subscription is required to purchase",
 };
 

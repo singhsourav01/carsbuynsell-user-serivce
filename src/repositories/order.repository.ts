@@ -64,6 +64,14 @@ class OrderRepository {
     buyNow = async (listing_id: string, buyer_id: string) => {
         return queryHandler(async () => {
             return await prisma.$transaction(async (tx) => {
+                // Lock the listing row FIRST (before any plain read) so concurrent buyers
+                // are handled strictly one after the other: the second one waits here and
+                // then sees the first buyer's order below.
+                await tx.listings.updateMany({
+                    where: { lst_id: listing_id },
+                    data: { lst_updated_at: new Date() },
+                });
+
                 const listing = await tx.listings.findUnique({
                     where: { lst_id: listing_id },
                 });
@@ -72,6 +80,18 @@ class OrderRepository {
                 if (listing.lst_status !== "ACTIVE") throw new ApiError(StatusCodes.BAD_REQUEST, "LISTING_NOT_ACTIVE");
                 if (listing.lst_type !== "BUY_NOW") throw new ApiError(StatusCodes.BAD_REQUEST, "LISTING_NOT_BUY_NOW");
                 if (listing.lst_seller_id === buyer_id) throw new ApiError(StatusCodes.BAD_REQUEST, "CANNOT_BUY_OWN_LISTING");
+
+                // First come, first served: if ANY buyer already has a live order on
+                // this vehicle, nobody else can order it
+                const claimedByAnyone = await tx.orders.findFirst({
+                    where: {
+                        ord_listing_id: listing_id,
+                        ord_status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REFUNDED] },
+                    },
+                    select: { ord_buyer_id: true },
+                });
+                if (claimedByAnyone && claimedByAnyone.ord_buyer_id !== buyer_id)
+                    throw new ApiError(StatusCodes.CONFLICT, "LISTING_ALREADY_CLAIMED");
 
                 // Check this user hasn't already requested this listing
                 const existingOrder = await tx.orders.findFirst({
@@ -133,8 +153,8 @@ class OrderRepository {
                     });
                 }
 
-                // Create order record (vehicle is not locked to a single user;
-                // the listing stays visible to all other users)
+                // Create order record. The vehicle is now locked to this buyer and is
+                // hidden from user-facing lists (see excludeClaimedBuyNowWhere)
                 const order = await tx.orders.create({
                     data: {
                         ord_buyer_id: buyer_id,

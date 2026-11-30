@@ -1,6 +1,6 @@
 import { ListingStatus, FuelType, TransmissionType, BodyType, OwnershipType, ListingType } from "@prisma/client";
 import prisma from "../configs/prisma.config";
-import { listingSelect, visibleListingsOrderBy, visibleListingsWhere } from "../constants/listing.constant";
+import { listingSelect, visibleListingsOrderBy, visibleListingsWhere, excludeClaimedBuyNowWhere } from "../constants/listing.constant";
 import { queryHandler } from "../utils/helper";
 import { CreateCategoryDTO, ListingsQueryDTO } from "../types/home.types";
 
@@ -10,7 +10,7 @@ class HomeRepository {
     getFeaturedListings = async () => {
         return queryHandler(() =>
             prisma.listings.findMany({
-                where: { lst_is_featured: true, ...visibleListingsWhere },
+                where: { lst_is_featured: true, ...visibleListingsWhere, ...excludeClaimedBuyNowWhere },
                 select: listingSelect,
                 take: 10,
                 orderBy: [{ lst_status: "asc" }, { lst_updated_at: "desc" }],
@@ -30,7 +30,7 @@ class HomeRepository {
         const skip = (page - 1) * limit;
 
         // Build dynamic where clause
-        const where: any = { ...visibleListingsWhere };
+        const where: any = { ...visibleListingsWhere, ...excludeClaimedBuyNowWhere };
 
    
 

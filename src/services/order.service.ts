@@ -33,6 +33,8 @@ class OrderService {
                 throw new ApiError(StatusCodes.BAD_REQUEST, LISTING_ERRORS.LISTING_NOT_BUY_NOW);
             if (msg === "CANNOT_BUY_OWN_LISTING")
                 throw new ApiError(StatusCodes.BAD_REQUEST, LISTING_ERRORS.CANNOT_BUY_OWN_LISTING);
+            if (msg === "LISTING_ALREADY_CLAIMED")
+                throw new ApiError(StatusCodes.CONFLICT, ORDER_ERRORS.LISTING_ALREADY_CLAIMED);
             if (msg === "ALREADY_PURCHASED")
                 throw new ApiError(StatusCodes.CONFLICT, ORDER_ERRORS.ALREADY_PURCHASED);
             throw err;

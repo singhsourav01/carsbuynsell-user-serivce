@@ -111,8 +111,8 @@ class ListingService {
     );
   };
 
-  getAll = async (query: ListingQueryDTO) => {
-    const result: any = await this.listingRepository.findAll(query);
+  getAll = async (query: ListingQueryDTO, opts: { hideClaimed?: boolean } = {}) => {
+    const result: any = await this.listingRepository.findAll(query, opts);
 
     // Handle both response structures: { data: [...] } or { listings: [...] }
     const listings = result.data || result.listings || [];

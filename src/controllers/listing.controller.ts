@@ -24,7 +24,7 @@ class ListingController {
 
     getAll = asyncHandler(async (req: Request, res: Response) => {
         const query = req.query as ListingQueryDTO;
-        const result = await this.listingService.getAll(query);
+        const result = await this.listingService.getAll(query, { hideClaimed: true });
         return res
             .status(StatusCodes.OK)
             .json(new ApiResponse(StatusCodes.OK, result, LISTING_RESPONSES.LISTINGS_FETCHED));
