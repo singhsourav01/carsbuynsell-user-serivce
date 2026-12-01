@@ -140,8 +140,9 @@ class ListingService {
     };
   };
 
-  getById = async (lst_id: string) => {
-    const listing = await this.listingRepository.findById(lst_id);
+  getById = async (lst_id: string, opts: { hideClaimed?: boolean; viewer_id?: string } = {}) => {
+    // A claimed Buy Now vehicle is "not found" for everyone on user-facing endpoints
+    const listing = await this.listingRepository.findById(lst_id, opts);
     if (!listing)
       throw new ApiError(
         StatusCodes.NOT_FOUND,

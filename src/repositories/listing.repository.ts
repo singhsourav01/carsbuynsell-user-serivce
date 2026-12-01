@@ -92,10 +92,24 @@ class ListingRepository {
         return { listings, count, page, take };
     };
 
-    findById = async (lst_id: string) => {
+    findById = async (lst_id: string, opts: { hideClaimed?: boolean; viewer_id?: string } = {}) => {
+        // A claimed Buy Now vehicle is hidden from everyone except the buyer who
+        // owns the order (and the seller), so order history keeps working.
+        const claimedFilter = opts.hideClaimed
+            ? opts.viewer_id
+                ? {
+                      OR: [
+                          excludeClaimedBuyNowWhere,
+                          { orders: { some: { ord_buyer_id: opts.viewer_id } } },
+                          { lst_seller_id: opts.viewer_id },
+                      ],
+                  }
+                : excludeClaimedBuyNowWhere
+            : {};
         return queryHandler(() =>
-            prisma.listings.findUnique({
-                where: { lst_id },
+            // findFirst (not findUnique) so the claimed-vehicle filter can be applied
+            prisma.listings.findFirst({
+                where: { lst_id, ...claimedFilter },
                 select: listingSelect,
             })
         );

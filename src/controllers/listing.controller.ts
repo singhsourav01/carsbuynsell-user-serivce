@@ -32,7 +32,10 @@ class ListingController {
 
     getById = asyncHandler(async (req: Request, res: Response) => {
         const lst_id = String(req.params.id);
-        const listing = await this.listingService.getById(lst_id);
+        const listing = await this.listingService.getById(lst_id, {
+            hideClaimed: true,
+            viewer_id: this.getUserId(req as AuthRequest),
+        });
         return res
             .status(StatusCodes.OK)
             .json(new ApiResponse(StatusCodes.OK, listing, LISTING_RESPONSES.LISTING_FETCHED));

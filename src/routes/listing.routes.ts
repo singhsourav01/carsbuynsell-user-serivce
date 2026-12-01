@@ -3,7 +3,7 @@ import ListingController from "../controllers/listing.controller";
 import ListingImageController from "../controllers/listingImage.controller";
 import BidController from "../controllers/bid.controller";
 import OrderController from "../controllers/order.controller";
-import { auth, authUser } from "../middlewares/auth.middleware";
+import { auth, authOptional, authUser } from "../middlewares/auth.middleware";
 
 const ListingRoutes = express.Router();
 const listingController = new ListingController();
@@ -45,7 +45,7 @@ ListingRoutes.post("/listings/:id/buy", authUser(), orderController.buyNow);
 // GET    /listings/:id  - Get listing by ID (public)
 // PATCH  /listings/:id  - Update listing (auth, seller only)
 // DELETE /listings/:id  - Delete listing (auth, seller only)
-ListingRoutes.get("/listings/:id", listingController.getById);
+ListingRoutes.get("/listings/:id", authOptional(), listingController.getById);
 ListingRoutes.patch("/listings/:id", auth(), listingController.update);
 ListingRoutes.delete("/listings/:id", auth(), listingController.delete);
 

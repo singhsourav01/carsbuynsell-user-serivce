@@ -86,3 +86,24 @@ export const auth = () => {
     });
   };
 };
+
+/**
+ * Optional authentication: identifies the caller when a valid token is sent,
+ * but never rejects the request (public endpoints that behave differently for
+ * a logged-in buyer / seller).
+ */
+export const authOptional = () => {
+  return (req: any, res: any, next: NextFunction) => {
+    if (!req.headers?.authorization) return next();
+    return expressjwt({
+      secret: expressJwtSecret({
+        jwksUri: AUTH_SERVICE,
+        cache: true,
+        rateLimit: true,
+      }) as GetVerificationKey,
+      algorithms: ["RS256"],
+      requestProperty: STRINGS.USER,
+      credentialsRequired: false,
+    })(req, res, () => next()); // ignore invalid / expired tokens - treat as anonymous
+  };
+};
