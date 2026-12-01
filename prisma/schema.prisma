@@ -272,6 +272,8 @@ model listings {
   lst_is_featured   Boolean        @default(false)
   lst_bid_count     Int            @default(0)
   lst_view_count    Int            @default(0)
+  lst_is_deleted    Boolean        @default(false)
+  lst_deleted_at    DateTime?
   lst_created_at    DateTime       @default(now())
   lst_updated_at    DateTime       @updatedAt
   seller            users          @relation(fields: [lst_seller_id], references: [user_id], onDelete: Cascade)

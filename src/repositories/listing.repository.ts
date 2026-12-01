@@ -2,7 +2,7 @@ import { ListingStatus, ListingType, FuelType, TransmissionType, BodyType, Owner
 import { ApiError } from "common-microservices-utils";
 import { StatusCodes } from "http-status-codes";
 import prisma from "../configs/prisma.config";
-import { listingSelect, excludeClaimedBuyNowWhere } from "../constants/listing.constant";
+import { listingSelect, excludeClaimedBuyNowWhere, notDeletedWhere } from "../constants/listing.constant";
 import { queryHandler } from "../utils/helper";
 import { syncRemainingUses } from "./subscription.repository";
 import { createListingType, ListingQueryDTO, updateListingType } from "../types/listing.types";
@@ -19,7 +19,7 @@ class ListingRepository {
         };
 
         // User-facing lists hide vehicles already claimed by a Buy Now buyer
-        if (opts.hideClaimed) Object.assign(where, excludeClaimedBuyNowWhere);
+        if (opts.hideClaimed) Object.assign(where, excludeClaimedBuyNowWhere, notDeletedWhere);
 
         if (query.search) {
             where.OR = [
@@ -103,8 +103,9 @@ class ListingRepository {
                           { orders: { some: { ord_buyer_id: opts.viewer_id } } },
                           { lst_seller_id: opts.viewer_id },
                       ],
+                      ...notDeletedWhere,
                   }
-                : excludeClaimedBuyNowWhere
+                : { ...excludeClaimedBuyNowWhere, ...notDeletedWhere }
             : {};
         return queryHandler(() =>
             // findFirst (not findUnique) so the claimed-vehicle filter can be applied
@@ -228,36 +229,30 @@ class ListingRepository {
         );
     };
 
+    /**
+     * Soft delete: the listing, its orders, bids and engagements are all kept as
+     * they are; the listing is only flagged hidden (lst_is_deleted) so it is no
+     * longer displayed. A still-ACTIVE listing can't be bid on / bought any more,
+     * so the slots held on it are given back. A SOLD / ended one keeps its
+     * winner's slot, exactly as before.
+     */
     delete = async (lst_id: string) => {
-        // Everyone holding a slot on this listing (any status) - recounted after the delete
-        const engaged = await queryHandler(() =>
-            prisma.engagements.findMany({
-                where: { eng_listing_id: lst_id },
-                select: { eng_user_id: true },
-            })
-        );
-        const user_ids = [...new Set(engaged.map((e) => e.eng_user_id))];
-
-        // Keep the transaction short (just the deletes) so it can't time out and roll back.
-        // Engagements cascade-delete with the listing, which frees their slots.
-        const deleted = await queryHandler(() =>
+        return queryHandler(() =>
             prisma.$transaction(async (tx) => {
-                // Orders (Buy Now purchases) don't cascade and would block the delete
-                await tx.orders.deleteMany({ where: { ord_listing_id: lst_id } });
-                return tx.listings.delete({ where: { lst_id } });
+                const current = await tx.listings.findUnique({
+                    where: { lst_id },
+                    select: { lst_status: true },
+                });
+                // Gives the slots back and re-syncs sub_remaining_uses for each bidder
+                if (current?.lst_status === ListingStatus.ACTIVE) {
+                    await this.releaseEngagements(tx, lst_id);
+                }
+                return tx.listings.update({
+                    where: { lst_id },
+                    data: { lst_is_deleted: true, lst_deleted_at: new Date() },
+                });
             })
         );
-
-        // Slots are counted live, so they are already free; refresh the stored
-        // sub_remaining_uses so the admin panel / app show the restored slots too.
-        for (const user_id of user_ids) {
-            try {
-                await syncRemainingUses(user_id);
-            } catch {
-                // Non-fatal: /subscriptions/me recounts anyway
-            }
-        }
-        return deleted;
     };
 
     findBySellerId = async (seller_id: string, page: number, take: number) => {
@@ -265,13 +260,13 @@ class ListingRepository {
         const [listings, count] = await queryHandler(() =>
             prisma.$transaction([
                 prisma.listings.findMany({
-                    where: { lst_seller_id: seller_id },
+                    where: { lst_seller_id: seller_id, ...notDeletedWhere },
                     select: listingSelect,
                     take,
                     skip,
                     orderBy: { lst_created_at: "desc" },
                 }),
-                prisma.listings.count({ where: { lst_seller_id: seller_id } }),
+                prisma.listings.count({ where: { lst_seller_id: seller_id, ...notDeletedWhere } }),
             ])
         );
         return { listings, count, page, take };
@@ -279,7 +274,7 @@ class ListingRepository {
 
     getListingByCategoryId = async (cat_id: string, page: number, take: number) => {
         const skip = (page - 1) * take;
-        const where = { lst_category_id: cat_id, lst_status: ListingStatus.ACTIVE, ...excludeClaimedBuyNowWhere };
+        const where = { lst_category_id: cat_id, lst_status: ListingStatus.ACTIVE, ...excludeClaimedBuyNowWhere, ...notDeletedWhere };
         const [listings, count] = await queryHandler(() =>
             prisma.$transaction([
                 prisma.listings.findMany({
@@ -298,7 +293,7 @@ class ListingRepository {
     findFeatured = async () => {
         return queryHandler(() =>
             prisma.listings.findMany({
-                where: { lst_is_featured: true, lst_status: ListingStatus.ACTIVE, ...excludeClaimedBuyNowWhere },
+                where: { lst_is_featured: true, lst_status: ListingStatus.ACTIVE, ...excludeClaimedBuyNowWhere, ...notDeletedWhere },
                 select: listingSelect,
                 take: 10,
                 orderBy: { lst_updated_at: "desc" },

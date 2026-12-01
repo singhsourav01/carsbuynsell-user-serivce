@@ -3,7 +3,14 @@
  * (expired, sold, cancelled, ...). Bidding and Buy Now stay closed on
  * anything that isn't ACTIVE — the bid / buy endpoints check that.
  */
-export const visibleListingsWhere = {};
+export const visibleListingsWhere = { lst_is_deleted: false };
+
+/**
+ * "Deleting" a listing is a soft delete: the row (with its orders, bids and
+ * engagements) is kept as it is and only flagged lst_is_deleted. Every
+ * user-facing list / detail must apply this; admin endpoints do not.
+ */
+export const notDeletedWhere = { lst_is_deleted: false };
 
 /**
  * A Buy Now vehicle is "claimed" once any buyer has a live order on it

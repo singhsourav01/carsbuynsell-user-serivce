@@ -59,7 +59,7 @@ class BidRepository {
                     where: { lst_id: listing_id },
                 });
 
-                if (!listing) throw new ApiError(StatusCodes.NOT_FOUND, "LISTING NOT FOUND");
+                if (!listing || listing.lst_is_deleted) throw new ApiError(StatusCodes.NOT_FOUND, "LISTING NOT FOUND");
                 if (listing.lst_status !== "ACTIVE") throw new ApiError(StatusCodes.BAD_REQUEST, "LISTING NOT ACTIVE");
                 if (listing.lst_type !== "AUCTION") throw new ApiError(StatusCodes.BAD_REQUEST, "LISTING NOT AUCTION");
                 if (listing.lst_auction_end && listing.lst_auction_end < new Date()) {

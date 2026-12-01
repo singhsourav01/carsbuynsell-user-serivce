@@ -75,7 +75,7 @@ class OrderRepository {
                     where: { lst_id: listing_id },
                 });
 
-                if (!listing) throw new ApiError(StatusCodes.BAD_REQUEST, "LISTING_NOT_FOUND");
+                if (!listing || listing.lst_is_deleted) throw new ApiError(StatusCodes.BAD_REQUEST, "LISTING_NOT_FOUND");
                 if (listing.lst_status !== "ACTIVE") throw new ApiError(StatusCodes.BAD_REQUEST, "LISTING_NOT_ACTIVE");
                 if (listing.lst_type !== "BUY_NOW") throw new ApiError(StatusCodes.BAD_REQUEST, "LISTING_NOT_BUY_NOW");
                 if (listing.lst_seller_id === buyer_id) throw new ApiError(StatusCodes.BAD_REQUEST, "CANNOT_BUY_OWN_LISTING");
