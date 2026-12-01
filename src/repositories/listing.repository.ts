@@ -229,15 +229,35 @@ class ListingRepository {
     };
 
     delete = async (lst_id: string) => {
-        return queryHandler(() =>
+        // Everyone holding a slot on this listing (any status) - recounted after the delete
+        const engaged = await queryHandler(() =>
+            prisma.engagements.findMany({
+                where: { eng_listing_id: lst_id },
+                select: { eng_user_id: true },
+            })
+        );
+        const user_ids = [...new Set(engaged.map((e) => e.eng_user_id))];
+
+        // Keep the transaction short (just the deletes) so it can't time out and roll back.
+        // Engagements cascade-delete with the listing, which frees their slots.
+        const deleted = await queryHandler(() =>
             prisma.$transaction(async (tx) => {
-                // Engagements cascade-delete with the listing, so free the slots first
-                await this.releaseEngagements(tx, lst_id);
-                // Orders (Buy Now requests) don't cascade and would block the delete
+                // Orders (Buy Now purchases) don't cascade and would block the delete
                 await tx.orders.deleteMany({ where: { ord_listing_id: lst_id } });
                 return tx.listings.delete({ where: { lst_id } });
             })
         );
+
+        // Slots are counted live, so they are already free; refresh the stored
+        // sub_remaining_uses so the admin panel / app show the restored slots too.
+        for (const user_id of user_ids) {
+            try {
+                await syncRemainingUses(user_id);
+            } catch {
+                // Non-fatal: /subscriptions/me recounts anyway
+            }
+        }
+        return deleted;
     };
 
     findBySellerId = async (seller_id: string, page: number, take: number) => {
