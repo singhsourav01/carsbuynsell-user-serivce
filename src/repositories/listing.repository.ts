@@ -8,7 +8,7 @@ import { syncRemainingUses } from "./subscription.repository";
 import { createListingType, ListingQueryDTO, updateListingType } from "../types/listing.types";
 
 class ListingRepository {
-    findAll = async (query: ListingQueryDTO, opts: { hideClaimed?: boolean } = {}) => {
+    findAll = async (query: ListingQueryDTO, opts: { hideClaimed?: boolean; includeDeleted?: boolean } = {}) => {
         const page = Number(query.page || "1");
         const take = Number(query.page_size || "10");
         const skip = (page - 1) * take;
@@ -19,7 +19,9 @@ class ListingRepository {
         };
 
         // User-facing lists hide vehicles already claimed by a Buy Now buyer
-        if (opts.hideClaimed) Object.assign(where, excludeClaimedBuyNowWhere, notDeletedWhere);
+        if (opts.hideClaimed) Object.assign(where, excludeClaimedBuyNowWhere);
+        // Soft-deleted listings are hidden from users; admins still see them
+        if (opts.hideClaimed && !opts.includeDeleted) Object.assign(where, notDeletedWhere);
 
         if (query.search) {
             where.OR = [
@@ -92,7 +94,7 @@ class ListingRepository {
         return { listings, count, page, take };
     };
 
-    findById = async (lst_id: string, opts: { hideClaimed?: boolean; viewer_id?: string } = {}) => {
+    findById = async (lst_id: string, opts: { hideClaimed?: boolean; viewer_id?: string; includeDeleted?: boolean } = {}) => {
         // A claimed Buy Now vehicle is hidden from everyone except the buyer who
         // owns the order (and the seller), so order history keeps working.
         const claimedFilter = opts.hideClaimed
@@ -103,14 +105,15 @@ class ListingRepository {
                           { orders: { some: { ord_buyer_id: opts.viewer_id } } },
                           { lst_seller_id: opts.viewer_id },
                       ],
-                      ...notDeletedWhere,
                   }
-                : { ...excludeClaimedBuyNowWhere, ...notDeletedWhere }
+                : excludeClaimedBuyNowWhere
             : {};
+        // Soft-deleted listings are hidden from users; admins still see them
+        const deletedFilter = opts.hideClaimed && !opts.includeDeleted ? notDeletedWhere : {};
         return queryHandler(() =>
             // findFirst (not findUnique) so the claimed-vehicle filter can be applied
             prisma.listings.findFirst({
-                where: { lst_id, ...claimedFilter },
+                where: { lst_id, ...claimedFilter, ...deletedFilter },
                 select: listingSelect,
             })
         );

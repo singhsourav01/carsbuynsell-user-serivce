@@ -12,6 +12,12 @@ export const visibleListingsWhere = { lst_is_deleted: false };
  */
 export const notDeletedWhere = { lst_is_deleted: false };
 
+/** Admin / super-admin tokens also see soft-deleted listings (all other filters unchanged). */
+export const isAdminRequest = (req: any) => {
+    const role = req?.auth?.role || req?.user?.role;
+    return role === "ADMIN" || role === "SUPER_ADMIN";
+};
+
 /**
  * A Buy Now vehicle is "claimed" once any buyer has a live order on it
  * (anything except CANCELLED / REFUNDED). Claimed vehicles must be hidden from
@@ -57,6 +63,8 @@ export const LISTING_RESPONSES = {
 
 export const listingSelect = {
     lst_id: true,
+    lst_is_deleted: true,
+    lst_deleted_at: true,
     lst_seller_id: true,
     lst_category_id: true,
     lst_title: true,

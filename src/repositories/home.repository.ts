@@ -24,13 +24,14 @@ class HomeRepository {
      * including expired / sold ones — see visibleListingsWhere.
      * Now supports vehicle detail filters: fuel_type, transmission, body_type, ownership, year, km
      */
-    getActiveListings = async (query: ListingsQueryDTO) => {
+    getActiveListings = async (query: ListingsQueryDTO, opts: { isAdmin?: boolean } = {}) => {
         const page = Math.max(1, parseInt(query.page ?? "1", 10));
         const limit = Math.min(50, Math.max(1, parseInt(query.limit ?? "12", 10)));
         const skip = (page - 1) * limit;
 
         // Build dynamic where clause
-        const where: any = { ...visibleListingsWhere, ...excludeClaimedBuyNowWhere };
+        // Admin panel also sees soft-deleted listings; everything else is unchanged
+        const where: any = { ...(opts.isAdmin ? {} : visibleListingsWhere), ...excludeClaimedBuyNowWhere };
 
    
 

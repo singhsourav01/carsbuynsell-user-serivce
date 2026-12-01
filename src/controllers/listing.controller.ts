@@ -1,3 +1,4 @@
+import { isAdminRequest } from "../constants/listing.constant";
 import { ApiResponse, asyncHandler } from "common-microservices-utils";
 import { Request, Response } from "express";
 import { StatusCodes } from "http-status-codes";
@@ -24,7 +25,7 @@ class ListingController {
 
     getAll = asyncHandler(async (req: Request, res: Response) => {
         const query = req.query as ListingQueryDTO;
-        const result = await this.listingService.getAll(query, { hideClaimed: true });
+        const result = await this.listingService.getAll(query, { hideClaimed: true, includeDeleted: isAdminRequest(req) });
         return res
             .status(StatusCodes.OK)
             .json(new ApiResponse(StatusCodes.OK, result, LISTING_RESPONSES.LISTINGS_FETCHED));
@@ -34,6 +35,7 @@ class ListingController {
         const lst_id = String(req.params.id);
         const listing = await this.listingService.getById(lst_id, {
             hideClaimed: true,
+            includeDeleted: isAdminRequest(req),
             viewer_id: this.getUserId(req as AuthRequest),
         });
         return res

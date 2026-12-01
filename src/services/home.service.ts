@@ -159,8 +159,8 @@ class HomeService {
      * • category is OPTIONAL — omit to get all listings ("All" tab).
      * • category can be a slug (e.g. "used-cars") or a UUID.
      */
-    getListings = async (query: ListingsQueryDTO) => {
-        const result = await this.homeRepository.getActiveListings(query);
+    getListings = async (query: ListingsQueryDTO, opts: { isAdmin?: boolean } = {}) => {
+        const result = await this.homeRepository.getActiveListings(query, opts);
         const listings = result.data || [];
 
         const enrichedListings = await this.enrichListings(listings);

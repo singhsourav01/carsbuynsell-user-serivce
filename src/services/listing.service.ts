@@ -111,7 +111,7 @@ class ListingService {
     );
   };
 
-  getAll = async (query: ListingQueryDTO, opts: { hideClaimed?: boolean } = {}) => {
+  getAll = async (query: ListingQueryDTO, opts: { hideClaimed?: boolean; includeDeleted?: boolean } = {}) => {
     const result: any = await this.listingRepository.findAll(query, opts);
 
     // Handle both response structures: { data: [...] } or { listings: [...] }
@@ -140,7 +140,7 @@ class ListingService {
     };
   };
 
-  getById = async (lst_id: string, opts: { hideClaimed?: boolean; viewer_id?: string } = {}) => {
+  getById = async (lst_id: string, opts: { hideClaimed?: boolean; viewer_id?: string; includeDeleted?: boolean } = {}) => {
     // A claimed Buy Now vehicle is "not found" for everyone on user-facing endpoints
     const listing = await this.listingRepository.findById(lst_id, opts);
     if (!listing)

@@ -1,6 +1,6 @@
 import express from "express";
 import HomeController from "../controllers/home.controller";
-import { authUser } from "../middlewares/auth.middleware";
+import { authOptional, authUser } from "../middlewares/auth.middleware";
 import { API_ENDPOINTS } from "../constants/app.constant";
 
 const HomeRoutes = express.Router();
@@ -19,7 +19,7 @@ HomeRoutes.get(API_ENDPOINTS.RECENT_LISTINGS, homeController.getRecentListings);
 //     type      = AUCTION | BUY_NOW           — optional
 //     page      = 1 (default)
 //     limit     = 12 (default, max 50)
-HomeRoutes.get(API_ENDPOINTS.LISTINGS, homeController.getListings);
+HomeRoutes.get(API_ENDPOINTS.LISTINGS, authOptional(), homeController.getListings);
 
 // GET /categories  — All active categories (for tab/dropdown)
 HomeRoutes.get(API_ENDPOINTS.CATEGORIES, homeController.getCategories);

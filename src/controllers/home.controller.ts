@@ -1,3 +1,4 @@
+import { isAdminRequest } from "../constants/listing.constant";
 import { ApiResponse, asyncHandler } from "common-microservices-utils";
 import { Request, Response } from "express";
 import { StatusCodes } from "http-status-codes";
@@ -63,7 +64,7 @@ class HomeController {
      */
     getListings = asyncHandler(async (req: Request, res: Response) => {
         const query = req.query as ListingsQueryDTO;
-        const data = await this.homeService.getListings(query);
+        const data = await this.homeService.getListings(query, { isAdmin: isAdminRequest(req) });
         return res
             .status(StatusCodes.OK)
             .json(new ApiResponse(StatusCodes.OK, data, API_RESPONSES.LISTINGS_FETCHED ?? "Listings fetched successfully"));

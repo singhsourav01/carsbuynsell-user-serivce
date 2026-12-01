@@ -158,16 +158,7 @@ class SubscriptionService {
       await this.subscriptionRepository.syncSlots(user_id);
     const engagements =
       await this.subscriptionRepository.findActiveEngagements(user_id);
-    console.log({
-      ...subscription,
-      sub_remaining_uses: available,
-      // 3 slots per live subscription (more than 3 once a second one is bought)
-      slots_total: total || SUBSCRIPTION_LIMIT,
-      slots_used: used,
-      slots_available: available,
-      slots_exhausted: available === 0,
-      engagements,
-    });
+
     return {
       ...subscription,
       sub_remaining_uses: available,
