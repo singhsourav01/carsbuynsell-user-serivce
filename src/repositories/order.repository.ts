@@ -55,11 +55,10 @@ class OrderRepository {
     };
 
     /**
-     * Records a Buy Now request. Many users can request the same listing;
-     * each user can request a given listing only once. The listing stays
-     * ACTIVE. Like an auction bid, the request takes one of the user's
-     * subscription slots (max SUBSCRIPTION_LIMIT live engagements across
-     * auctions and Buy Now); the slot is freed when the listing stops being live.
+     * Buy Now purchase: first buyer wins. The listing is marked SOLD and nobody
+     * else can order it. The purchase consumes one of the buyer's subscription
+     * slots (max SUBSCRIPTION_LIMIT per live subscription across auctions and
+     * Buy Now) - the slot stays used for as long as that subscription is valid.
      */
     buyNow = async (listing_id: string, buyer_id: string) => {
         return queryHandler(async () => {
@@ -81,23 +80,10 @@ class OrderRepository {
                 if (listing.lst_type !== "BUY_NOW") throw new ApiError(StatusCodes.BAD_REQUEST, "LISTING_NOT_BUY_NOW");
                 if (listing.lst_seller_id === buyer_id) throw new ApiError(StatusCodes.BAD_REQUEST, "CANNOT_BUY_OWN_LISTING");
 
-                // First come, first served: if ANY buyer already has a live order on
-                // this vehicle, nobody else can order it
-                const claimedByAnyone = await tx.orders.findFirst({
-                    where: {
-                        ord_listing_id: listing_id,
-                        ord_status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REFUNDED] },
-                    },
-                    select: { ord_buyer_id: true },
-                });
-                if (claimedByAnyone && claimedByAnyone.ord_buyer_id !== buyer_id)
-                    throw new ApiError(StatusCodes.CONFLICT, "LISTING_ALREADY_CLAIMED");
-
-                // Check this user hasn't already requested this listing
+                // Check no existing confirmed order
                 const existingOrder = await tx.orders.findFirst({
                     where: {
                         ord_listing_id: listing_id,
-                        ord_buyer_id: buyer_id,
                         ord_status: { not: OrderStatus.CANCELLED },
                     },
                 });
@@ -153,8 +139,7 @@ class OrderRepository {
                     });
                 }
 
-                // Create order record. The vehicle is now locked to this buyer and is
-                // hidden from user-facing lists (see excludeClaimedBuyNowWhere)
+                // Create order
                 const order = await tx.orders.create({
                     data: {
                         ord_buyer_id: buyer_id,
@@ -163,6 +148,12 @@ class OrderRepository {
                         ord_status: OrderStatus.CONFIRMED,
                     },
                     select: orderSelect,
+                });
+
+                // Mark listing as SOLD
+                await tx.listings.update({
+                    where: { lst_id: listing_id },
+                    data: { lst_status: "SOLD" },
                 });
 
                 await syncRemainingUses(buyer_id, tx);

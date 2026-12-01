@@ -45,6 +45,20 @@ export const liveEngagementsWhere = (user_id: string) => ({
                 lst_status: ListingStatus.ACTIVE,
             },
         },
+        {
+            // Purchased Buy Now: the listing is SOLD, but the purchase keeps using
+            // its slot for as long as the subscription that bought it is valid
+            // (released if the order is cancelled / refunded).
+            eng_type: ListingType.BUY_NOW,
+            listing: {
+                lst_type: ListingType.BUY_NOW,
+                lst_status: ListingStatus.SOLD,
+            },
+            subscription: {
+                sub_status: SubscriptionStatus.ACTIVE,
+                sub_expires_at: { gt: new Date() },
+            },
+        },
     ],
 });
 
